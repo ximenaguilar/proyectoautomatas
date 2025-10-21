@@ -1,0 +1,163 @@
+import java.util.*;
+
+/**
+ * Simulación de un Autómata Finito Determinista (AFD) para el control de un drone.
+ * Estados: APAGADO, EN_TIERRA, DESPEGANDO, EN_EL_AIRE, DESPLAZANDOSE, ATERRIZANDO
+ * Entradas: ENCENDER, APAGAR, DESPEGAR, ALTURA_ESTABLE, ADELANTE, ATRÁS, IZQUIERDA, DERECHA,
+ *           ARRIBA, ABAJO, GIRAR, DETENER, ATERRIZAR, TOCAR_SUELO
+ *
+ * Autor: (tu nombre)
+ */
+public class DroneFSM {
+
+    // ====== Definiciones formales ======
+    public enum Estado {
+        APAGADO,
+        EN_TIERRA,
+        DESPEGANDO,
+        EN_EL_AIRE,
+        DESPLAZANDOSE,
+        ATERRIZANDO
+    }
+
+    public enum Accion {
+        ENCENDER, APAGAR, DESPEGAR, ALTURA_ESTABLE,
+        ADELANTE, ATRÁS, IZQUIERDA, DERECHA,
+        ARRIBA, ABAJO, GIRAR, DETENER,
+        ATERRIZAR, TOCAR_SUELO;
+
+        // Permite escribir "ATRAS" sin tilde
+        public static Accion parse(String s) {
+            String t = s.trim().toUpperCase(Locale.ROOT);
+            if (t.equals("ATRAS")) return ATRÁS;
+            return Accion.valueOf(t);
+        }
+    }
+
+    /** q0 */
+    private Estado estado = Estado.APAGADO;
+
+    /** Opciones de estados de aceptación */
+    private static final Set<Estado> F_OPERACION_SEGURA = EnumSet.of(
+            Estado.EN_TIERRA, Estado.EN_EL_AIRE, Estado.DESPLAZANDOSE
+    );
+    private static final Set<Estado> F_MISION_COMPLETA = EnumSet.of(
+            Estado.EN_TIERRA
+    );
+
+    public Estado getEstado() { return estado; }
+
+    // ====== Función de transición δ ======
+    public Estado delta(Estado q, Accion a) {
+        switch (q) {
+            case APAGADO:
+                if (a == Accion.ENCENDER) return Estado.EN_TIERRA;
+                break;
+
+            case EN_TIERRA:
+                if (a == Accion.DESPEGAR) return Estado.DESPEGANDO;
+                if (a == Accion.APAGAR)   return Estado.APAGADO;
+                break;
+
+            case DESPEGANDO:
+                if (a == Accion.ALTURA_ESTABLE) return Estado.EN_EL_AIRE;
+                break;
+
+            case EN_EL_AIRE:
+                if (a == Accion.ADELANTE || a == Accion.ATRÁS
+                        || a == Accion.IZQUIERDA || a == Accion.DERECHA)
+                    return Estado.DESPLAZANDOSE;
+                if (a == Accion.ARRIBA || a == Accion.ABAJO)
+                    return Estado.EN_EL_AIRE; // ajuste de altura sin cambiar estado
+                if (a == Accion.ATERRIZAR)
+                    return Estado.ATERRIZANDO;
+                break;
+
+            case DESPLAZANDOSE:
+                if (a == Accion.ADELANTE || a == Accion.ATRÁS
+                        || a == Accion.IZQUIERDA || a == Accion.DERECHA
+                        || a == Accion.GIRAR)
+                    return Estado.DESPLAZANDOSE; // sigue moviéndose
+                if (a == Accion.DETENER)
+                    return Estado.EN_EL_AIRE; // hover
+                break;
+
+            case ATERRIZANDO:
+                if (a == Accion.TOCAR_SUELO) return Estado.EN_TIERRA;
+                break;
+        }
+        // Si no hay transición válida:
+        throw new IllegalStateException(
+                "Transición inválida: estado=" + q + ", acción=" + a
+        );
+    }
+
+    /** Ejecuta una sola acción (paso). */
+    public void step(Accion a) {
+        estado = delta(estado, a);
+    }
+
+    /** Ejecuta una secuencia completa de acciones. Retorna el estado final. */
+    public Estado run(List<Accion> secuencia) {
+        estado = Estado.APAGADO; // Reinicia en q0
+        for (Accion a : secuencia) step(a);
+        return estado;
+    }
+
+    /** Evalúa si la secuencia termina en un estado de aceptación (modo elegido). */
+    public boolean acepta(List<Accion> secuencia, boolean misionCompleta) {
+        Estado finalState = run(secuencia);
+        Set<Estado> F = misionCompleta ? F_MISION_COMPLETA : F_OPERACION_SEGURA;
+        return F.contains(finalState);
+    }
+
+    // ====== Ejecución de ejemplo ======
+    public static void main(String[] args) {
+        DroneFSM fsm = new DroneFSM();
+
+        // Secuencias de prueba (válidas / inválidas)
+        List<List<String>> pruebas = Arrays.asList(
+                // VÁLIDAS
+                Arrays.asList("ENCENDER","DESPEGAR","ALTURA_ESTABLE","ATERRIZAR","TOCAR_SUELO","APAGAR"),
+                Arrays.asList("ENCENDER","DESPEGAR","ALTURA_ESTABLE","ADELANTE","DETENER","ATERRIZAR","TOCAR_SUELO"),
+                Arrays.asList("ENCENDER","DESPEGAR","ALTURA_ESTABLE","ARRIBA","ABAJO","ATERRIZAR","TOCAR_SUELO"),
+                Arrays.asList("ENCENDER","DESPEGAR","ALTURA_ESTABLE","ADELANTE","IZQUIERDA","GIRAR","DETENER","ATERRIZAR","TOCAR_SUELO"),
+
+                // INVÁLIDAS
+                Arrays.asList("DESPEGAR","ALTURA_ESTABLE","ADELANTE","ATERRIZAR"),
+                Arrays.asList("ENCENDER","ADELANTE","ATERRIZAR","TOCAR_SUELO"),
+                Arrays.asList("ENCENDER","DESPEGAR","ADELANTE","TOCAR_SUELO"),
+                Arrays.asList("ENCENDER","DESPEGAR","ATERRIZAR","DESPEGAR","ADELANTE")
+        );
+
+        int i = 1;
+        for (List<String> raw : pruebas) {
+            List<Accion> sec = new ArrayList<>();
+            boolean invalidaPorParseo = false;
+            for (String s : raw) {
+                try { sec.add(Accion.parse(s)); }
+                catch (Exception e) { System.out.println("Acción desconocida: " + s); invalidaPorParseo = true; break; }
+            }
+            System.out.println("\nCaso #" + (i++) + ": " + raw);
+            if (invalidaPorParseo) { System.out.println(" -> inválida (acción desconocida)"); continue; }
+
+            // Modo 1: Operación segura (F = {EN_TIERRA, EN_EL_AIRE, DESPLAZANDOSE})
+            try {
+                boolean okOper = fsm.acepta(sec, false);
+                System.out.println(" Estado final: " + fsm.getEstado()
+                        + " | Acepta(operación segura): " + okOper);
+            } catch (Exception e) {
+                System.out.println(" Error de transición: " + e.getMessage());
+            }
+
+            // Modo 2: Misión completa (F = {EN_TIERRA})
+            try {
+                boolean okMission = fsm.acepta(sec, true);
+                System.out.println(" Estado final: " + fsm.getEstado()
+                        + " | Acepta(misión completa): " + okMission);
+            } catch (Exception e) {
+                System.out.println(" Error de transición: " + e.getMessage());
+            }
+        }
+    }
+}
